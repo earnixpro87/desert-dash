@@ -1,0 +1,6 @@
+{
+  "appId": "app.desertdash.game",
+  "appName": "Desert Dash",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
