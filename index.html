@@ -30,7 +30,7 @@ const ctx=cv.getContext('2d');
 const IMG={};
 const RUN=['run0','run1','run2','run3','run4','run5','run6','run7'];
 const PD=96;                 // player figure height in logical px
-const GRAV=2000, JUMP_V=680;
+const GRAV=2000, JUMP_V=720;
 const BANDS=[{k:'far',h:150,f:0.10},{k:'mid2',h:110,f:0.22},{k:'mid',h:84,f:0.36}];
 const OBS_H={cactus_tall:100,cactus_barrel:58,cactus_double:80,rock_big:52,rock_pair:36};
 const BIRD_H=44, BIRD_ALT=55;
@@ -42,7 +42,7 @@ let muted=false, ac=null, master=null;
 const G={state:'menu',t:0,speed:260,dist:0,bonus:0,score:0,coins:0,best:0,
   py:0,vy:0,onGround:true,jumpHeld:false,anim:0,frame:0,dead:false,deadT:0,
   shake:0,flash:0,shieldT:0,magnetT:0,obs:[],items:[],parts:[],dustT:0,
-  tObs:1.4,tCoin:1.2,tPow:14,bgx:[0,0,0],gx:0,menuT:0};
+  tObs:1.4,tCoin:1.2,tPow:14,bgx:[0,0,0],gx:0,menuT:0,jbuf:0,coyote:0};
 
 /* ---------- sound (WebAudio synth, no sound files) ---------- */
 function audioInit(){
@@ -114,7 +114,7 @@ function inBox(x,y,bx,by,bw,bh){ return x>=bx&&x<=bx+bw&&y>=by&&y<=by+bh; }
 /* ---------- helpers ---------- */
 function reset(){
   Object.assign(G,{t:0,speed:260,dist:0,bonus:0,score:0,coins:0,py:0,vy:0,onGround:true,
-    jumpHeld:false,anim:0,frame:0,dead:false,deadT:0,shake:0,flash:0,shieldT:0,magnetT:0,
+    jumpHeld:false,jbuf:0,coyote:0,anim:0,frame:0,dead:false,deadT:0,shake:0,flash:0,shieldT:0,magnetT:0,
     obs:[],items:[],parts:[],dustT:0,tObs:1.4,tCoin:1.2,tPow:14+Math.random()*6});
 }
 function burst(x,y,n,cols,sp,size,g){
@@ -176,12 +176,20 @@ function spawnPower(){
 }
 
 /* ---------- game logic ---------- */
+function minGap(v){ return Math.max(0.62, 0.76-0.23*Math.min(1,Math.max(0,(v-260)/380))); }
 function jump(){
-  if(G.onGround){
-    G.vy=JUMP_V; G.onGround=false; G.jumpHeld=true;
+  if(G.onGround || G.coyote>0){
+    G.vy=JUMP_V; G.onGround=false; G.jumpHeld=true; G.coyote=0; G.jbuf=0;
     dustPuff(playerX()+30,groundY(),6);
     SFX.jump();
+    return true;
   }
+  return false;
+}
+function releaseJump(){
+  if(!G.jumpHeld) return;
+  G.jumpHeld=false;
+  if(G.state==='play' && !G.onGround && G.vy>0 && G.py>=100) G.vy*=0.5;
 }
 function start(){ reset(); G.state='play'; SFX.start(); }
 function pause(){ if(G.state==='play'){ G.state='pause'; SFX.click(); } }
@@ -189,7 +197,7 @@ function resume(){ if(G.state==='pause'){ G.state='play'; SFX.click(); } }
 function togglePause(){ if(G.state==='play') pause(); else if(G.state==='pause') resume(); }
 function act(){
   if(G.state==='menu') start();
-  else if(G.state==='play') jump();
+  else if(G.state==='play'){ if(!jump()) G.jbuf=0.11; }
   else if(G.state==='pause') resume();
   else if(G.state==='over' && G.deadT>0.7) start();
 }
@@ -207,12 +215,14 @@ function overlap(a,b){ return a.x0<b.x1 && a.x1>b.x0 && a.y0<b.y1 && a.y1>b.y0; 
 function playerBox(){
   const cw=218*PD/168, gy=groundY()-G.py;
   const px=playerX();
-  return {x0:px+cw*0.3,x1:px+cw*0.7,y0:gy-PD*0.9,y1:gy};
+  const y1=gy-PD*0.06;
+  return {x0:px+cw*0.36,x1:px+cw*0.64,y0:y1-PD*0.62,y1:y1};
 }
 function obsBox(o){
   const gy=groundY();
-  if(o.bird){ const b=gy-BIRD_ALT; return {x0:o.x+o.w*0.2,x1:o.x+o.w*0.8,y0:b-o.h*0.85,y1:b-o.h*0.15}; }
-  return {x0:o.x+o.w*0.2,x1:o.x+o.w*0.8,y0:gy-o.h*0.95,y1:gy};
+  const x0=o.x+o.w*0.25, x1=o.x+o.w*0.75;
+  if(o.bird){ const b=gy-BIRD_ALT; return {x0,x1,y0:b-o.h*0.8,y1:b-o.h*0.2}; }
+  return {x0,x1,y0:gy-o.h*0.8,y1:gy};
 }
 function itemBox(it){
   const gy=groundY();
@@ -246,6 +256,9 @@ function update(dt){
 
   if(pl){
     G.t+=dt;
+    if(G.onGround) G.coyote=0.09; else G.coyote=Math.max(0,G.coyote-dt);
+    G.jbuf=Math.max(0,G.jbuf-dt);
+    if(G.jbuf>0 && jump()) G.jbuf=0;
     const diff=Math.min(1,G.t/110);
     G.speed=260+380*diff;
     G.dist+=G.speed*dt;
@@ -258,7 +271,7 @@ function update(dt){
     if(G.magnetT>0) G.magnetT-=dt;
 
     G.tObs-=dt;
-    if(G.tObs<=0){ spawnObs(); G.tObs=(1.05-0.5*diff)*(0.75+Math.random()*0.6); }
+    if(G.tObs<=0){ spawnObs(); G.tObs=Math.max(minGap(G.speed),(1.05-0.5*diff)*(0.75+Math.random()*0.6)); }
     G.tCoin-=dt;
     if(G.tCoin<=0){ spawnCoins(); G.tCoin=2.0+Math.random()*2.2; }
     G.tPow-=dt;
@@ -495,9 +508,9 @@ cv.addEventListener('pointerdown',e=>{
   if(inBox(lx,ly,0,0,56,56)){ togglePause(); return; }
   act();
 });
-cv.addEventListener('pointerup',()=>{
-  if(G.state==='play' && !G.onGround && G.vy>0) G.vy*=0.45;
-});
+cv.addEventListener('touchstart',e=>{ e.preventDefault(); },{passive:false});
+window.addEventListener('pointerup',releaseJump);
+window.addEventListener('pointercancel',releaseJump);
 window.addEventListener('keydown',e=>{
   unlock();
   if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW'){ e.preventDefault(); if(!e.repeat) act(); }
@@ -505,7 +518,7 @@ window.addEventListener('keydown',e=>{
   else if(e.code==='KeyM'){ toggleMute(); }
 });
 window.addEventListener('keyup',e=>{
-  if((e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW') && G.state==='play' && !G.onGround && G.vy>0) G.vy*=0.45;
+  if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW') releaseJump();
 });
 document.addEventListener('visibilitychange',()=>{ if(document.hidden) pause(); });
 window.addEventListener('resize',layout);
